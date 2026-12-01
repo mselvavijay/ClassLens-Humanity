@@ -1,7 +1,7 @@
-import json
-import os
-import httpx
+import tempfile
+from pathlib import Path
 import streamlit as st
+from analyzer import analyze
 
 st.set_page_config(page_title="ClassLens", page_icon="🎓", layout="wide")
 st.title("ClassLens")
@@ -13,16 +13,18 @@ with st.sidebar:
     camera = st.checkbox("Teacher/camera not visible")
     audio = st.checkbox("Audio or clarity issue")
     lighting = st.checkbox("Poor lighting/background")
-video = st.file_uploader("Upload a class recording", type=["mp4", "mov", "mkv", "webm"], max_upload_size=1024)
+video = st.file_uploader("Upload a class recording", type=["mp4", "mov", "mkv", "webm"])
 vtt = st.file_uploader("Optional transcript (.vtt)", type=["vtt", "txt"])
 if video and st.button("Assess class", type="primary"):
     issues = [label for label, checked in [("Camera or teacher not visible", camera), ("Audio/transcription clarity issue", audio), ("Lighting/background issue", lighting)] if checked]
-    files = {"recording": ("recording", video.getvalue(), video.type or "video/mp4")}
-    if vtt: files["transcript"] = ("transcript.vtt", vtt.getvalue(), "text/vtt")
-    try:
-        response = httpx.post(f"{os.getenv('CLASSLENS_API_URL', 'http://localhost:8000')}/assess", files=files, data={"technical_issues": json.dumps(issues)}, timeout=300)
-        response.raise_for_status(); st.session_state.result = response.json()
-    except httpx.HTTPError as error: st.error(f"Assessment service unavailable: {error}")
+    with tempfile.TemporaryDirectory() as directory:
+        video_path = Path(directory) / "recording"
+        video_path.write_bytes(video.getvalue())
+        text = vtt.getvalue().decode("utf-8", errors="replace") if vtt else ""
+        try:
+            st.session_state.result = analyze(video_path, text, issues)
+        except Exception as error:
+            st.error(f"Could not analyse recording: {error}")
 if result := st.session_state.get("result"):
     st.metric("Assessment", result["label"], f"{result['score']}/100")
     st.bar_chart(result["dimensions"])
