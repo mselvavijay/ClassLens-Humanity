@@ -96,23 +96,37 @@ def render_result_card(result: dict) -> None:
         unsafe_allow_html=True,
     )
 
+    import json
+
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Overall Score", f"{score}/100")
+    k2.metric("Rating", label)
+    k3.metric("Class Duration", f"{result['duration_seconds'] / 60:.1f} min")
+
     st.subheader("Dimension Scores")
     dimensions = result["dimensions"]
     for dim, val in dimensions.items():
-        suffix = "/30" if dim == "teaching" else "/20"
-        st.progress(val / 30 if dim == "teaching" else val / 20, text=f"{dim.title()}: {val}")
-
-    with st.expander("View Detailed Evidence", expanded=False):
-        st.dataframe(result["evidence"], hide_index=True, use_container_width=True)
+        max_val = 30 if dim in ("teaching", "structure") else 20
+        st.progress(min(1.0, val / max_val), text=f"{dim.title()}: {val}/{max_val}")
 
     positives = [x["metric"] for x in result["evidence"] if x["impact"] == "positive"]
     gaps = [x["metric"] for x in result["evidence"] if x["impact"] == "needs improvement"]
 
     col1, col2 = st.columns(2)
     with col1:
-        st.info(f"**Strengths:** {', '.join(positives) or 'insufficient transcript evidence'}")
+        st.success(f"**Strengths:** {', '.join(positives) or 'insufficient transcript evidence'}")
     with col2:
         st.warning(f"**Improve:** {', '.join(gaps) or 'no material gaps detected'}")
+
+    with st.expander("View Detailed Evidence", expanded=True):
+        st.dataframe(result["evidence"], hide_index=True, use_container_width=True)
+
+    st.download_button(
+        "Download Evidence Report (JSON)",
+        data=json.dumps(result, indent=2),
+        file_name="classlens_report.json",
+        mime="application/json",
+    )
 
 
 def analyze(video: Path, transcript: str = "", technical: list | None = None) -> dict:
@@ -168,38 +182,27 @@ def page_styles() -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="ClassLens", page_icon="🎓", layout="wide")
+    st.set_page_config(page_title="Class Lens", page_icon="🎓", layout="wide")
     page_styles()
-    st.markdown('<p class="main-header">ClassLens</p>', unsafe_allow_html=True)
+    st.markdown('<p class="main-header" style="font-size:4.5rem; font-weight:800; line-height:1.1;">ClassLens</p>', unsafe_allow_html=True)
     st.caption("Evidence-first quality review for online classes")
-
-    with st.sidebar:
-        st.header("About")
-        st.markdown(
-            """
-            **ClassLens** helps educators and institutions review online class quality
-            using evidence-first analysis.
-
-            **Features:**
-            - Video technical analysis (brightness, lighting)
-            - Transcript speech analysis (speaker detection, question count)
-            - Holistic scoring (teaching, structure, participation, reliability)
-            - Downloadable evidence report
-
-            **Privacy:** Files are processed locally and deleted after analysis.
-            """,
-            unsafe_allow_html=True,
-        )
-
-        st.header("Technical Issues")
-        camera = st.checkbox("Camera or teacher not visible")
-        audio = st.checkbox("Audio or clarity issue")
-        lighting = st.checkbox("Poor lighting/background")
+    st.markdown(
+        "**Class Lens** helps educators and institutions review online class quality using evidence-first analysis."
+    )
 
     st.markdown('<div class="card"><h3 style="margin-top:0;">Upload Materials</h3>', unsafe_allow_html=True)
     video = st.file_uploader("Upload a class recording", type=["mp4", "mov", "mkv", "webm"])
     vtt = st.file_uploader("Optional transcript (.vtt or .txt)", type=["vtt", "txt"])
     st.markdown("</div>", unsafe_allow_html=True)
+
+    st.subheader("Known Technical Issues")
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        camera = st.checkbox("Camera or teacher not visible")
+    with col2:
+        audio = st.checkbox("Audio or clarity issue")
+    with col3:
+        lighting = st.checkbox("Poor lighting/background")
 
     if st.button("Assess Class", type="primary"):
         if not video:
@@ -228,6 +231,18 @@ def main() -> None:
 
     if result := st.session_state.get("result"):
         render_result_card(result)
+
+    st.divider()
+    st.markdown(
+        """
+        **Features:**
+        - Video technical analysis (brightness, lighting)
+        - Transcript speech analysis (speaker detection, question count)
+        - Holistic scoring (teaching, structure, participation, reliability)
+        - Downloadable evidence report
+        """
+    )
+    st.caption("Privacy: Files are processed locally and deleted after analysis.")
 
 
 if __name__ == "__main__":
